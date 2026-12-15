@@ -1,0 +1,178 @@
+# Shared release pipeline for every Aratavan Flutter app.
+# App repos call this file (see templates/release.yml). Everything runs on the
+# self-hosted Mac runner labelled "aratavan-mac", so no GitHub minutes are used.
+#
+# Result of one run:
+#   Android -> signed AAB uploaded to Google Play "Internal testing"
+#   iOS     -> signed IPA uploaded to TestFlight (internal testers)
+#   Copies of the AAB / APK / IPA kept on the Mac in ~/aratavan-builds/<repo>/<version>/
+
+name: Flutter release to testers (shared)
+
+on:
+  workflow_call:
+    inputs:
+      bundle_id:
+        description: Android applicationId and iOS bundle ID, e.g. com.aratavan.myapp
+        type: string
+        required: true
+      build_android:
+        type: boolean
+        default: true
+      build_ios:
+        type: boolean
+        default: true
+      build_apk:
+        description: Also build an APK for direct sharing (kept on the Mac, not uploaded)
+        type: boolean
+        default: true
+      build_number_offset:
+        description: Added to the run number. Keeps CI build numbers above the first manual upload.
+        type: number
+        default: 100
+      play_release_status:
+        description: 'Use "completed" normally; use "draft" only while the Play app is still a draft'
+        type: string
+        default: completed
+      ci_repository:
+        type: string
+        default: aratavan/mobile-ci
+      ci_ref:
+        type: string
+        default: main
+
+env:
+  LANG: en_US.UTF-8
+  LC_ALL: en_US.UTF-8
+  FASTLANE_SKIP_UPDATE_CHECK: "1"
+  FASTLANE_HIDE_CHANGELOG: "1"
+
+jobs:
+  android:
+    name: Android -> Play internal testing
+    if: ${{ inputs.build_android }}
+    runs-on: [self-hosted, macOS, aratavan-mac]
+    timeout-minutes: 60
+    steps:
+      - name: Check out app
+        uses: actions/checkout@v7
+        with:
+          path: app
+
+      - name: Check out shared CI files
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ inputs.ci_repository }}
+          ref: ${{ inputs.ci_ref }}
+          path: .mobile-ci
+
+      - name: Work out version
+        env:
+          OFFSET: ${{ inputs.build_number_offset }}
+        run: bash .mobile-ci/scripts/version.sh app "$OFFSET"
+
+      - name: Prepare Android signing
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          for v in KEYSTORE_B64 STORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [[ -z "${!v}" ]]; then
+              echo "::error::Android signing secret for $v is missing. Run scripts/push-secrets.sh for this repo."
+              exit 1
+            fi
+          done
+          ks="$RUNNER_TEMP/upload-keystore.jks"
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$ks"
+          {
+            echo "storePassword=$STORE_PASSWORD"
+            echo "keyPassword=$KEY_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "storeFile=$ks"
+          } > app/android/key.properties
+
+      - name: Build AAB (and APK)
+        working-directory: app
+        env:
+          BUILD_APK: ${{ inputs.build_apk }}
+        run: |
+          flutter --version
+          flutter pub get
+          flutter build appbundle --release --build-name "$BUILD_NAME" --build-number "$BUILD_NUMBER"
+          if [[ "$BUILD_APK" == "true" ]]; then
+            flutter build apk --release --build-name "$BUILD_NAME" --build-number "$BUILD_NUMBER"
+          fi
+
+      - name: Keep a copy on this Mac
+        run: |
+          out="$HOME/aratavan-builds/${GITHUB_REPOSITORY#*/}/${BUILD_NAME}+${BUILD_NUMBER}"
+          mkdir -p "$out"
+          cp app/build/app/outputs/bundle/release/app-release.aab "$out/"
+          if [[ -f app/build/app/outputs/flutter-apk/app-release.apk ]]; then
+            cp app/build/app/outputs/flutter-apk/app-release.apk "$out/"
+          fi
+          echo "Saved Android builds to $out"
+
+      - name: Upload to Play internal testing
+        working-directory: .mobile-ci
+        env:
+          BUNDLE_ID: ${{ inputs.bundle_id }}
+          AAB_PATH: ${{ github.workspace }}/app/build/app/outputs/bundle/release/app-release.aab
+          PLAY_JSON_KEY: ${{ secrets.PLAY_JSON_KEY }}
+          PLAY_RELEASE_STATUS: ${{ inputs.play_release_status }}
+        run: fastlane android play_internal
+
+      - name: Remove signing files
+        if: ${{ always() }}
+        run: rm -f app/android/key.properties "$RUNNER_TEMP/upload-keystore.jks"
+
+  ios:
+    name: iOS -> TestFlight
+    if: ${{ inputs.build_ios }}
+    runs-on: [self-hosted, macOS, aratavan-mac]
+    timeout-minutes: 90
+    steps:
+      - name: Check out app
+        uses: actions/checkout@v7
+        with:
+          path: app
+
+      - name: Check out shared CI files
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ inputs.ci_repository }}
+          ref: ${{ inputs.ci_ref }}
+          path: .mobile-ci
+
+      - name: Work out version
+        env:
+          OFFSET: ${{ inputs.build_number_offset }}
+        run: bash .mobile-ci/scripts/version.sh app "$OFFSET"
+
+      - name: Prepare iOS project (pods + version)
+        working-directory: app
+        run: |
+          flutter --version
+          flutter pub get
+          flutter build ios --release --config-only --no-codesign --build-name "$BUILD_NAME" --build-number "$BUILD_NUMBER"
+
+      - name: Sign, build and upload to TestFlight
+        working-directory: .mobile-ci
+        env:
+          APP_DIR: ${{ github.workspace }}/app
+          BUNDLE_ID: ${{ inputs.bundle_id }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+          MATCH_GIT_URL: ${{ secrets.MATCH_GIT_URL }}
+          MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
+          MATCH_GIT_BASIC_AUTHORIZATION: ${{ secrets.MATCH_GIT_BASIC_AUTHORIZATION }}
+          CI_KEYCHAIN_PASSWORD: ${{ secrets.CI_KEYCHAIN_PASSWORD }}
+        run: |
+          export OUTPUT_DIR="$HOME/aratavan-builds/${GITHUB_REPOSITORY#*/}/${BUILD_NAME}+${BUILD_NUMBER}"
+          mkdir -p "$OUTPUT_DIR"
+          fastlane ios testflight_internal
+          echo "Saved iOS build to $OUTPUT_DIR"

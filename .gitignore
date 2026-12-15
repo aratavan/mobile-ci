@@ -1,0 +1,6 @@
+.DS_Store
+*.jks
+*.p8
+*.keystore
+key.properties
+shared.env

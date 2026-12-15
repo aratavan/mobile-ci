@@ -1,0 +1,22 @@
+# Copy this file into each app repo as .github/workflows/release.yml
+# and change bundle_id. Then release with:
+#   git tag v1.0.0 && git push origin v1.0.0
+name: Release to testers
+
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    uses: aratavan/mobile-ci/.github/workflows/flutter-release.yml@main
+    with:
+      bundle_id: com.aratavan.CHANGE_ME
+      # build_ios: false            # uncomment for Android-only apps
+      # play_release_status: draft  # only if Play says "Only releases with status draft may be created on draft app"
+    secrets: inherit
