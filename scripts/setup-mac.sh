@@ -48,9 +48,9 @@ export PATH="$FLUTTER_DIR/bin:$SDK/platform-tools:$JAVA_HOME/bin:$PATH"
 flutter config --no-analytics >/dev/null
 ok "Flutter at $FLUTTER_DIR"
 
-echo "== Android SDK (Gradle downloads platforms/build-tools on demand) =="
+echo "== Android SDK =="
 mkdir -p "$SDK"
-{ yes || true; } | sdkmanager --sdk_root="$SDK" "platform-tools" "cmdline-tools;latest" >/dev/null
+{ yes || true; } | sdkmanager --sdk_root="$SDK" "platform-tools" "cmdline-tools;latest" "platforms;android-36" "build-tools;36.0.0" >/dev/null  # flutter doctor needs a platform; 36 = Flutter's default compileSdk
 { yes || true; } | sdkmanager --sdk_root="$SDK" --licenses >/dev/null
 flutter config --android-sdk "$SDK" --jdk-dir "$JAVA_HOME" >/dev/null
 ok "Android SDK at $SDK"
