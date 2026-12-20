@@ -18,5 +18,6 @@ jobs:
     with:
       bundle_id: com.aratavan.CHANGE_ME
       # build_ios: false            # uncomment for Android-only apps
+      # upload_to_play: false       # build only; AAB/APK kept on the Mac in ~/aratavan-builds
       # play_release_status: draft  # only if Play says "Only releases with status draft may be created on draft app"
     secrets: inherit

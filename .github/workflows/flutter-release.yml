@@ -22,6 +22,10 @@ on:
       build_ios:
         type: boolean
         default: true
+      upload_to_play:
+        description: Upload the AAB to Play internal testing. false = build only, keep the AAB/APK on the Mac
+        type: boolean
+        default: true
       build_apk:
         description: Also build an APK for direct sharing (kept on the Mac, not uploaded)
         type: boolean
@@ -116,6 +120,7 @@ jobs:
           echo "Saved Android builds to $out"
 
       - name: Upload to Play internal testing
+        if: ${{ inputs.upload_to_play }}
         working-directory: .mobile-ci
         env:
           BUNDLE_ID: ${{ inputs.bundle_id }}
