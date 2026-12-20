@@ -4,3 +4,5 @@
 *.keystore
 key.properties
 shared.env
+fastlane/report.xml
+fastlane/README.md

@@ -34,7 +34,7 @@ Why secrets are **per repo**: GitHub Free organizations can't share organization
 ## Part A: One-time setup (about half a day)
 
 ### 1. Accounts
-- [ ] **Apple Developer Program as an Organization** (needs a D-U-N-S number for Aratavan; allow 1–2 weeks). Then invite both teammates in App Store Connect → Users and Access.
+- [x] **Apple Developer Program as an Organization** (needs a D-U-N-S number for Aratavan; allow 1–2 weeks). Then invite both teammates in App Store Connect → Users and Access.
 - [ ] **App Store Connect API key:** Users and Access → Integrations → App Store Connect API → Team Keys → create one with the **App Manager** role. Note the **Key ID** and **Issuer ID**, and download the `.p8` file (you can only download it once).
 - [ ] **Apple Team ID:** developer.apple.com → Account → Membership details.
 - [ ] **Google Play service account:** in Google Cloud, create a service account, enable the *Google Play Android Developer API*, and create a JSON key. In Play Console → Users and permissions, invite the service account's email with permission to release to testing tracks for all apps.
@@ -77,6 +77,8 @@ Why secrets are **per repo**: GitHub Free organizations can't share organization
 
 ## Part B: Adding a new app (about 20 minutes)
 
+> For a first store submission, do steps 1–2 here, then use **Part C**, which runs steps 3–9 for you.
+
 Replace `myapp` with the app's short name.
 
 1. **Set the IDs** to `com.aratavan.myapp`:
@@ -118,6 +120,39 @@ Replace `myapp` with the app's short name.
 7. **Add the workflow:** copy `templates/release.yml` to the app repo as `.github/workflows/release.yml` and set `bundle_id`.
 8. **Push the secrets:** `bash scripts/push-secrets.sh <repo-name> myapp`
 9. **Release:** `git tag v1.0.0 && git push origin v1.0.0`, then watch the repo's **Actions** tab.
+
+---
+
+## Part C: First store submission (both stores, guided)
+
+Parts B3–B9 and the store listing are done by one runner. It runs every step a script can do and stops at each console-only step with the exact answers to paste.
+
+1. **Answers:** `<app>/store/store.yml`. Phase 1 of the PRD workflow (sbma `prd-prototype`) writes it by asking you. By hand: copy [`skills/design/prd-prototype/store.yml`](https://github.com/aratavan/sbma/blob/main/skills/design/prd-prototype/store.yml) from sbma. Never put a password in it.
+2. **Images (PNG):**
+   - `store/screenshots/iphone/`: 1–10 screenshots, 6.9″ (1320×2868) or 6.5″
+   - `store/screenshots/ipad/`: only if `app.ipad: true`, 13″ (2064×2752)
+   - `store/screenshots/android/`: 2–8 phone screenshots
+   - `store/graphics/play-icon.png`: 512×512 with alpha
+   - `store/graphics/feature-graphic.png`: 1024×500
+   - `store/graphics/pro-review.png`: only if `pro.enabled`, a screenshot of the Pro purchase screen (Apple review)
+3. **Check and generate:** `ruby scripts/store-kit.rb <app-dir>`. It lists everything missing or too long, then writes `fastlane/` (metadata, screenshots, age rating), sets the iOS encryption flag, and writes **`store/SUBMIT.md`**, the answer sheet for the console steps.
+4. **Run:** `ruby scripts/first-submit.rb <app-dir>` (add `ios` or `android` to do one store; set `STORE_DEMO_PASSWORD=...` if reviewers need a login). Progress is saved in `store/.first-submit-done`, so after a failure, fix it and run the same command again.
+
+| Step | Who | iOS | Android |
+|---|---|---|---|
+| Upload key | script | | ✓ |
+| Create the app record | script (Apple ID sign-in + 2FA) / **you** on Play | ✓ | ✓ |
+| First signed AAB, upload to internal testing | script builds, **you** upload | | ✓ |
+| Bundle ID, certificates, TestFlight group | script / **you** (group) | ✓ | |
+| Release workflow + secrets, tag v1.0.0 → CI builds both | script (asks `yes` before tagging) | ✓ | ✓ |
+| Listing text, screenshots, icon, feature graphic | script | ✓ | ✓ |
+| Age rating, review contact, free price, countries | script | ✓ | |
+| Pro in-app purchase (₹199 India, US$2.99 elsewhere), agreements / payments profile, sandbox + license testers | **you**, steps in SUBMIT.md (fastlane can't create products) | ✓ | ✓ |
+| App Privacy / Data safety, content rating, target audience, ads, app access, declarations | **you**, answers in SUBMIT.md | ✓ | ✓ |
+| Submit for review | script after you type `yes` | ✓ | |
+| Send changes for review | **you** | | ✓ |
+
+After that, every update is: push a tag for a build; edit `store.yml`, run `store-kit.rb`, then `fastlane ios upload_metadata` / `fastlane android upload_metadata` for listing changes.
 
 ---
 

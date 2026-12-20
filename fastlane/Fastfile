@@ -4,6 +4,9 @@
 #   fastlane android play_internal   -> called by CI
 #   fastlane ios testflight_internal -> called by CI
 #   fastlane ios certs_init          -> run by hand once per new app (scripts/ios-certs-init.sh)
+#   fastlane ios create_app / upload_metadata / submit_review   -> scripts/first-submit.rb
+#   fastlane android upload_metadata                             -> scripts/first-submit.rb
+# Metadata lanes read APP_DIR/fastlane/, written by scripts/store-kit.rb from APP_DIR/store/store.yml.
 
 default_platform(:android)
 
@@ -32,6 +35,19 @@ platform :android do
       skip_upload_changelogs: true,
       skip_upload_images: true,
       skip_upload_screenshots: true
+    )
+  end
+
+  desc "Upload the Play listing (text, icon, feature graphic, screenshots) from APP_DIR/fastlane/metadata/android"
+  lane :upload_metadata do
+    upload_to_play_store(
+      package_name: env!("BUNDLE_ID"),
+      json_key_data: env!("PLAY_JSON_KEY"),
+      metadata_path: File.join(env!("APP_DIR"), "fastlane/metadata/android"),
+      skip_upload_apk: true,
+      skip_upload_aab: true,
+      skip_upload_changelogs: true,
+      sync_image_upload: true
     )
   end
 end
@@ -116,6 +132,74 @@ platform :ios do
       ipa: ipa_path,
       app_identifier: bundle_id,
       skip_waiting_for_build_processing: true
+    )
+  end
+
+  desc "ONE-TIME per app: register the bundle ID (API key) and create the App Store Connect app (Apple ID sign-in)"
+  lane :create_app do
+    asc_api_key
+    produce(
+      username: env!("FASTLANE_USER"),
+      app_identifier: env!("BUNDLE_ID"),
+      app_name: env!("APP_NAME"),
+      language: env!("APPLE_LOCALE"),
+      sku: env!("BUNDLE_ID"),
+      app_version: env!("APP_VERSION"),
+      team_id: env!("APPLE_TEAM_ID"),
+      platform: "ios"
+    )
+  end
+
+  private_lane :deliver_common do
+    app_dir = env!("APP_DIR")
+    {
+      app_identifier: env!("BUNDLE_ID"),
+      app_version: env!("APP_VERSION"),
+      platform: "ios",
+      metadata_path: File.join(app_dir, "fastlane/metadata"),
+      screenshots_path: File.join(app_dir, "fastlane/screenshots"),
+      force: true,                       # no HTML preview / prompt
+      run_precheck_before_submit: false  # the app-store-compliance audit covers this
+    }
+  end
+
+  desc "Upload App Store text, screenshots, age rating, review contact, price and countries (no binary, no submit)"
+  lane :upload_metadata do
+    asc_api_key
+    review = {}
+    review[:demo_password] = ENV["STORE_DEMO_PASSWORD"] unless ENV["STORE_DEMO_PASSWORD"].to_s.empty?
+    pricing = {}
+    pricing[:price_tier] = 0   # downloads are always free; Pro is an in-app purchase (store/SUBMIT.md)
+    territories = ENV["STORE_COUNTRIES"].to_s.split(",")
+    pricing[:initial_availability_territories] = territories unless territories.empty? || territories == ["ALL"]
+    deliver(
+      deliver_common.merge(pricing).merge(
+        app_rating_config_path: File.join(env!("APP_DIR"), "fastlane/app_rating.json"),
+        app_review_information: review,
+        overwrite_screenshots: true,
+        skip_binary_upload: true,
+        submit_for_review: false
+      )
+    )
+  end
+
+  desc "Attach a processed TestFlight build and submit the version for App Review"
+  lane :submit_review do
+    asc_api_key
+    deliver(
+      deliver_common.merge(
+        build_number: optional_env("SUBMIT_BUILD_NUMBER"),
+        skip_binary_upload: true,
+        skip_metadata: true,
+        skip_screenshots: true,
+        submit_for_review: true,
+        automatic_release: false,        # you press Release after approval
+        submission_information: {
+          export_compliance_uses_encryption: ENV["STORE_USES_ENCRYPTION"] == "true",
+          content_rights_contains_third_party_content: ENV["STORE_THIRD_PARTY_CONTENT"] == "true",
+          add_id_info_uses_idfa: false
+        }
+      )
     )
   end
 
